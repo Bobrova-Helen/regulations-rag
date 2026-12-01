@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ассистент по регламентам</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1d2433; --muted:#6b7280; --accent:#2563eb; --line:#e5e7eb; --warn:#b45309; --warnbg:#fffbeb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 760px; margin: 48px auto; padding: 0 20px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  textarea { width:100%; min-height:90px; resize:vertical; font:inherit; padding:12px; border:1px solid var(--line); border-radius:8px; }
+  textarea:focus, input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .row { display:flex; gap:12px; margin-top:12px; align-items:end; flex-wrap:wrap; }
+  label { font-size:13px; color:var(--muted); display:flex; flex-direction:column; gap:4px; }
+  input, select { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  button { margin-left:auto; font:inherit; font-weight:600; padding:10px 20px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:default; }
+  .answer { margin-top:20px; display:none; }
+  .answer.refused { border-color:#fcd34d; background:var(--warnbg); }
+  .answer .text { white-space:pre-wrap; line-height:1.5; }
+  .sources { margin:12px 0 0; padding-left:18px; font-size:14px; color:var(--muted); }
+  .meta { margin-top:12px; font-size:12px; color:var(--muted); }
+  .error { color:#b91c1c; }
+  .examples { margin-top:16px; font-size:13px; color:var(--muted); }
+  .examples a { color:var(--accent); cursor:pointer; text-decoration:none; margin-right:12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ассистент по регламентам</h1>
+  <p class="sub">Отвечает по редакции, действующей на выбранную дату, и всегда ссылается на пункт регламента.</p>
+
+  <form class="card" id="form">
+    <textarea id="question" placeholder="Например: за какой срок возвращают деньги при ошибочном списании?" required></textarea>
+    <div class="row">
+      <label>Дата
+        <input type="date" id="as_of">
+      </label>
+      <label>Продукт
+        <select id="product">
+          <option value="">все</option>
+          <option value="mobile">мобильная связь</option>
+          <option value="home_internet">домашний интернет</option>
+        </select>
+      </label>
+      <button type="submit" id="send">Спросить</button>
+    </div>
+    <div class="examples">Примеры:
+      <a data-q="Сколько стоит сменить тариф второй раз за месяц?">смена тарифа</a>
+      <a data-q="За какой срок возвращают деньги при ошибочном списании?">возврат денег</a>
+      <a data-q="Как перейти на eSIM?">eSIM</a>
+    </div>
+  </form>
+
+  <div class="card answer" id="answer">
+    <div class="text" id="text"></div>
+    <ul class="sources" id="sources"></ul>
+    <div class="meta" id="meta"></div>
+  </div>
+</main>
+
+<script>
+  // Ctrl+Enter отправляет вопрос; дата по умолчанию — сегодня
+  const $ = (id) => document.getElementById(id);
+  $("as_of").value = new Date().toISOString().slice(0, 10);
+  document.querySelectorAll(".examples a").forEach(a =>
+    a.addEventListener("click", () => { $("question").value = a.dataset.q; $("question").focus(); }));
+  $("question").addEventListener("keydown", e => { if (e.key === "Enter" && e.ctrlKey) $("form").requestSubmit(); });
+
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const box = $("answer");
+    $("send").disabled = true; $("send").textContent = "Ищу…";
+    box.style.display = "block"; box.classList.remove("refused");
+    $("text").textContent = ""; $("sources").innerHTML = ""; $("meta").textContent = "";
+    try {
+      const r = await fetch("/api/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: $("question").value.trim(),
+          as_of: $("as_of").value || undefined,
+          product: $("product").value || null,
+        }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail));
+      $("text").textContent = data.answer;
+      if (data.refused) box.classList.add("refused");
+      for (const s of data.sources) {
+        const li = document.createElement("li"); li.textContent = s; $("sources").appendChild(li);
+      }
+      $("meta").textContent = `генерация ${data.mode} · ${data.retrieval} · ${data.seconds} с`;
+    } catch (err) {
+      $("text").innerHTML = "";
+      const p = document.createElement("span"); p.className = "error"; p.textContent = "Ошибка: " + err.message;
+      $("text").appendChild(p);
+    } finally {
+      $("send").disabled = false; $("send").textContent = "Спросить";
+    }
+  });
+</script>
+</body>
+</html>
